@@ -213,14 +213,21 @@ endif
 #######################################################################
 
 cd $SCRDIR
-/bin/rm -rf *
-                             /bin/ln -sf $EXPDIR/RC/* .
-                             @CPEXEC     $EXPDIR/cap_restart .
-                             @CPEXEC -f  $HOMDIR/*.rc .
-                             @CPEXEC -f  $HOMDIR/*.rc.tmpl .
-                             @CPEXEC -f  $HOMDIR/*.nml .
 
-                             cat fvcore_layout.rc >> input.nml
+if ( $status == 0 ) then 
+
+  /bin/rm -rf *
+  /bin/ln -sf $EXPDIR/RC/* .
+  @CPEXEC     $EXPDIR/cap_restart .
+  @CPEXEC -f  $HOMDIR/*.rc .
+  @CPEXEC -f  $HOMDIR/*.rc.tmpl .
+  @CPEXEC -f  $HOMDIR/*.nml .
+
+  cat fvcore_layout.rc >> input.nml
+else
+   echo "Failed cd into scratch dir, exiting.\n"
+   exit 1
+endif
 
 if( $GCMEMIP == TRUE ) then
     @CPEXEC -f  $EXPDIR/restarts/$RSTDATE/cap_restart .
@@ -318,7 +325,7 @@ setenv EMISSIONS @EMISSIONS
 
 # AGCM.rc is already present in $SCRDIR at this point; keep its PRECIP_FILE
 # token in sync with the datastream selected above.
->>>COUPLED_DUAL<<<set oldstring = `grep "PRECIP_FILE:" AGCM.rc`
+>>>COUPLED_DUAL<<<set oldstring = `grep "PRECIP_FILE:" AGCM.rc | grep -v "#"`
 >>>COUPLED_DUAL<<<set newstring = " PRECIP_FILE: ExtData/PCP/$PRECIP_FILE_TOKEN"
 >>>COUPLED_DUAL<<</bin/mv AGCM.rc AGCM.tmp
 >>>COUPLED_DUAL<<<cat AGCM.tmp | sed -e "s?$oldstring?$newstring?g" > AGCM.rc
