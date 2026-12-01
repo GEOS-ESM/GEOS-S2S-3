@@ -74,6 +74,7 @@ module GEOS_OgcmGridCompMod
   integer            :: DO_DATAICE
   integer            :: DO_OBIO
   integer            :: DO_DATA_ATM4OCN
+  integer            :: OCL_Assim        
 
 !=============================================================================
 
@@ -185,6 +186,8 @@ contains
     call MAPL_GetResource ( MAPL, DO_OBIO,        Label="USE_OCEANOBIOGEOCHEM:",DEFAULT=0, RC=STATUS)
     VERIFY_(STATUS)
     call MAPL_GetResource ( MAPL, DO_DATA_ATM4OCN,     Label="USE_DATA_ATM4OCN:" ,     DEFAULT=0, RC=STATUS)
+    VERIFY_(STATUS)
+    call MAPL_GetResource ( MAPL, OCL_Assim, Label="OCL_Assim:" , DEFAULT=0, RC=STATUS)
     VERIFY_(STATUS)
     
     if (DO_DATA_ATM4OCN/=0) then
@@ -754,11 +757,26 @@ contains
 !   by OGCM from exchange grid quantities.
 
   if(DO_DATA_ATM4OCN==0) then
-     call MAPL_TerminateImport    ( GC, ALL=.true., RC=STATUS  )
-     VERIFY_(STATUS) 
+    if (DO_OBIO/=0) then
+      if (OCL_Assim/=0) then
+        call MAPL_TerminateImport(GC, ['CHLA', 'MONCHLA', 'TEMP_R', 'SALT_R'], [OBIO, OBIO, OCEAN, OCEAN], RC=STATUS)
+        VERIFY_(STATUS)
+      else
+        call MAPL_TerminateImport(GC, ['TEMP_R', 'SALT_R'], [OCEAN, OCEAN], RC=STATUS)
+       VERIFY_(STATUS)
+      endif
+    else
+      call MAPL_TerminateImport    ( GC, ALL=.true., RC=STATUS  )
+      VERIFY_(STATUS) 
+    endif
   else
-     call MAPL_TerminateImport(GC, ['DISCHARGE', 'DISCHARGEOB'], [OCEAN, OBIO], RC=STATUS)
-     VERIFY_(STATUS) 
+    if (OCL_Assim/=0) then
+      call MAPL_TerminateImport(GC, ['DISCHARGE', 'DISCHARGEOB', 'CHLA', 'MONCHLA'], [OCEAN, OBIO, OBIO, OBIO], RC=STATUS)
+      VERIFY_(STATUS)
+    else
+      call MAPL_TerminateImport(GC, ['DISCHARGE', 'DISCHARGEOB'], [OCEAN, OBIO], RC=STATUS)
+      VERIFY_(STATUS) 
+    endif
   endif
 
 ! Set the Profiling timers
@@ -926,7 +944,7 @@ contains
 !     if (trim(OCEAN_NAME) == "MOM") then  ! MOM5 only
         ! Ocean to OceanBio
         call MAPL_AddConnectivity ( GC,   &
-             SHORT_NAME  = (/'DH   ', 'T    ', 'S    ', 'MOM_3D_MASK'/),     &
+             SHORT_NAME  = (/'DH   ', 'T    ', 'S    ', 'DEPTH', 'MOM_3D_MASK'/),     &
              DST_ID = OBIO,               &
              SRC_ID = OCEAN,              &
              RC=STATUS  )
@@ -1345,6 +1363,7 @@ contains
     real, pointer, dimension(:,:) :: OCWT => null()
     real, pointer, dimension(:,:) :: DRBAND    => null()
     real, pointer, dimension(:,:) :: DFBAND    => null()
+
     real, pointer, dimension(:)   :: TI => null()
     real, pointer, dimension(:)   :: FR => null()
     real, pointer, dimension(:,:) :: TI8 => null()
@@ -1392,6 +1411,7 @@ contains
     real, pointer, dimension(:,:,:) :: OCWTB => null()
     real, pointer, dimension(:,:,:) :: DRBANDR    => null()
     real, pointer, dimension(:,:,:) :: DFBANDR    => null()
+
     real, pointer, dimension(:,:) :: PENUVRO => null()
     real, pointer, dimension(:,:) :: PENUVFO => null()
     real, pointer, dimension(:,:) :: PENPARO => null()

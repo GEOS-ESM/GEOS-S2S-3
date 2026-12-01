@@ -369,6 +369,24 @@ contains
        VERIFY_(STATUS)
     end if
 
+    call MAPL_AddImportSpec(GC,                               &
+         SHORT_NAME         = 'TEMP_R',                            &
+         LONG_NAME          = 'conservative_temperature',             &
+         UNITS              = 'K',                                 &
+         DIMS               = MAPL_DimsHorzVert,                   &
+         VLOCATION          = MAPL_VLocationCenter,                &
+         RC=STATUS  )                                              
+    VERIFY_(STATUS)         
+         
+    call MAPL_AddImportSpec(GC,                               &
+         SHORT_NAME         = 'SALT_R',                                 &
+         LONG_NAME          = 'salinity',                          &
+         UNITS              = 'psu',                               &
+         DIMS               = MAPL_DimsHorzVert,                   &
+         VLOCATION          = MAPL_VLocationCenter,                &
+         RC=STATUS  )       
+    VERIFY_(STATUS)         
+
 !  !EXPORT STATE:
 
 ! Run1 exports
@@ -767,7 +785,7 @@ contains
     real, allocatable                      :: Tmp3(:,:,:), Tmp2(:,:)
 
     REAL_, pointer, dimension(:, :)        ::  mld, psi, sea_lev, ssh, pbo
-    REAL_, pointer, dimension(:, :, :)     :: TL, SL
+    REAL_, pointer, dimension(:, :, :)     :: TL, SL, DEPTH
     integer                                :: i,j
 
 ! Begin... 
@@ -960,6 +978,8 @@ contains
     VERIFY_(STATUS)
     call MAPL_GetPointer(EXPORT, SL, 'S', alloc=.true., RC=STATUS)
     VERIFY_(STATUS)
+    call MAPL_GetPointer(EXPORT, DEPTH, 'DEPTH', alloc=.true., RC=STATUS)
+    VERIFY_(STATUS)
 
 ! Get the 3-D MOM data
 !---------------------
@@ -1002,6 +1022,15 @@ contains
        elsewhere
           TL = MAPL_UNDEF
        end where
+    end if
+
+    if(associated(DEPTH)) then
+       call ocean_model_data_get(Ocean_State, Ocean, 'geodepth_zt', Tmp3, isc, jsc) 
+       where(MASK > 0.0)
+          DEPTH = real(Tmp3, kind = G5KIND)
+       elsewhere 
+          DEPTH = 0.0
+       endwhere
     end if
 
     deallocate(Tmp3)
@@ -1152,6 +1181,8 @@ contains
     REAL_, pointer                         :: STROCNXB(:,:)
     REAL_, pointer                         :: STROCNYB(:,:)
     REAL_, pointer                         :: AICEU(:,:)
+    REAL_, pointer                         :: TEMP_R(:,:,:)   
+    REAL_, pointer                         :: SALT_R(:,:,:)             
 
 ! Temporaries
 
@@ -1282,6 +1313,9 @@ contains
     call MAPL_GetPointer(IMPORT, STROCNXB, 'STROCNXB', RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, STROCNYB, 'STROCNYB', RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, AICEU, 'AICEU', RC=STATUS); VERIFY_(STATUS)
+
+    call MAPL_GetPointer(IMPORT, TEMP_R, 'TEMP_R', RC=STATUS); VERIFY_(STATUS)
+    call MAPL_GetPointer(IMPORT, SALT_R, 'SALT_R', RC=STATUS); VERIFY_(STATUS)
 
 ! Get EXPORT pointers
 !--------------------
@@ -1433,6 +1467,24 @@ contains
        call mom4_get_prog_tracer_index(tracer_index,TRNAME)
        if(tracer_index > 0) call mom4_put_prog_tracer(tracer_index,H)
     end do
+!
+    if(modulo(HR,6)==0 .and.  MN==0 .and. SC==0) then
+      i=-1
+      H = real(SALT_R,kind=G5KIND)
+      where(H == MAPL_UNDEF .or. MASK <= 0.0) H=real(0.0,kind=G5KIND)
+      call mom4_get_salinity_index(i)      
+      if(i > 0) call mom4_put_prog_tracer(i,H)
+
+      i=-1
+      H = real(TEMP_R,kind=G5KIND)
+      where(H == MAPL_UNDEF .or. MASK <= 0.0)
+        H=real(0.0,kind=G5KIND)
+      elsewhere
+        H = real(H-MAPL_TICE,kind=G5KIND)
+      endwhere 
+      call mom4_get_temperature_index(i)
+      if(i > 0) call mom4_put_prog_tracer(i,H)
+    endif
 
 ! Run MOM for one time step
 !--------------------------
@@ -1723,7 +1775,11 @@ contains
 
     if(associated(DEPTH)) then
        call ocean_model_data_get(Ocean_State, Ocean, 'geodepth_zt', H, isc, jsc) 
+       where(MASK > 0.0)
           DEPTH = real(H, kind = G5KIND)
+       elsewhere
+          DEPTH = 0.0
+       endwhere
     end if
 
     if(associated(TSSQ)) then

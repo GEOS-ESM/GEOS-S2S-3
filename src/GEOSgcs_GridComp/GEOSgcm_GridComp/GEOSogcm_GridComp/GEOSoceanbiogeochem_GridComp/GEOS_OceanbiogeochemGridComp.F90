@@ -13,9 +13,12 @@ module GEOS_OceanbiogeochemGridCompMod
   use ESMF
   use MAPL_Mod
   use MAPL_ConstantsMod, only : MAPL_TICE, MAPL_RHOWTR
+  use assim_mod
+!  use assimpic_mod
 #ifdef USE_ODAS
       use obio_iodas_iau_mod
 #endif
+  
   implicit none
   private
 
@@ -23,6 +26,7 @@ module GEOS_OceanbiogeochemGridCompMod
   public SetServices
 
   integer            :: DO_DATA_ATM4OCN
+  integer            :: OCL_Assim
   integer            :: NUM_ICE_CATEGORIES
   integer, parameter :: NUM_DUDP           = 5
   integer, parameter :: NUM_DUWT           = 5
@@ -32,6 +36,7 @@ module GEOS_OceanbiogeochemGridCompMod
   integer, parameter :: NUM_OCDP           = 2
   integer, parameter :: NUM_OCWT           = 2
   real, parameter    :: MOLWGHT_FE = 55.8452 ! g/mol
+  real, parameter    :: molm3tougl = 12011.0 !PIC molm-3 to µgCL-1
 
 ! !DEBUG-ing flags:
 !------------------------------------------
@@ -41,7 +46,7 @@ module GEOS_OceanbiogeochemGridCompMod
 ! Private state containing static constants
 !------------------------------------------
 #include "definebio.h"
-    
+   
   type T_OBIO_STATE
     private
     real :: rmumax(nchl)     !max phyto growth rate at 20oC, /d
@@ -61,6 +66,30 @@ module GEOS_OceanbiogeochemGridCompMod
   type OBIO_WRAP
      type (T_OBIO_STATE), pointer :: PTR => null()
   end type OBIO_WRAP
+
+  type (T_OBIO_STATE),    pointer     :: State => null()
+
+  type oclassim
+   private
+   integer                         :: ifst,ifstp
+   real, pointer, dimension(:,:)   :: wtmod,wtmodp
+  end type oclassim
+
+  type OBIO_ASSIM
+     type (oclassim),     pointer :: PTR => null()
+  end type OBIO_ASSIM
+
+  type (oclassim),        pointer :: AState => null()
+
+  type rh_wrap
+    private
+    type(ESMF_RouteHandle), pointer :: ptr => null()
+  end type rh_wrap
+
+  type(ESMF_RouteHandle), pointer :: rh
+
+  character(len = 2)      :: suffix    
+
 !=============================================================================
 
 ! !DESCRIPTION:
@@ -104,6 +133,9 @@ module GEOS_OceanbiogeochemGridCompMod
     type  (ESMF_Config)                     :: CF
     integer                                 :: DO_CICE_THERMO
 
+    type (rh_wrap) :: rhwrap
+!    type(ESMF_RouteHandle), pointer :: rh
+
 !=============================================================================
 
 ! Begin...
@@ -138,12 +170,27 @@ module GEOS_OceanbiogeochemGridCompMod
     call MAPL_GetResource ( MAPL, DO_DATA_ATM4OCN, Label="USE_DATA_ATM4OCN:" , DEFAULT=0, RC=STATUS)
     VERIFY_(STATUS)
 
+    call MAPL_GetResource ( MAPL, OCL_Assim, Label="OCL_Assim:" , DEFAULT=0, RC=STATUS)
+    VERIFY_(STATUS)
+
+! Allocate this instance of the internal state and put it in wrapper.
+! -------------------------------------------------------------------
+
+    if (OCL_Assim/=0) then
+      allocate(rh,__STAT__)
+      rhwrap%ptr => rh
+      call ESMF_UserCompSetInternalState ( GC, 'Route_Handle',rhwrap,status )
+      VERIFY_(STATUS)
+    endif
+
 ! Set the Run entry point
 ! -----------------------
 
     call MAPL_GridCompSetEntryPoint ( GC, ESMF_METHOD_INITIALIZE, Initialize, RC=STATUS )
     VERIFY_(STATUS)
     call MAPL_GridCompSetEntryPoint ( GC, ESMF_METHOD_RUN,  Run, RC=STATUS )
+    VERIFY_(STATUS)
+    call MAPL_GridCompSetEntryPoint ( GC, ESMF_METHOD_FINALIZE, Finalize, RC=STATUS )
     VERIFY_(STATUS)
 
 ! Set the state variable specs.
@@ -323,6 +370,16 @@ module GEOS_OceanbiogeochemGridCompMod
     VERIFY_(STATUS)
 
     call MAPL_AddImportSpec(GC,                               &
+    SHORT_NAME = 'DEPTH',                                     &
+    LONG_NAME  = 'layer_depth',                               &
+    UNITS      = 'm',                                         &
+    DIMS       = MAPL_DimsHorzVert,                           &
+    VLOCATION  = MAPL_VLocationCenter,                        &
+    !RESTART    = MAPL_RestartSkip,                            &
+    RC=STATUS  )
+    VERIFY_(STATUS)
+
+    call MAPL_AddImportSpec(GC,                               &
     SHORT_NAME = 'FRACICE',                                   &
     LONG_NAME  = 'fractional_cover_of_seaice',                &
     UNITS      = '1',                                         &
@@ -453,7 +510,7 @@ module GEOS_OceanbiogeochemGridCompMod
     VERIFY_(STATUS)
 
     call MAPL_AddImportSpec(GC,                               &
-    SHORT_NAME              = 'DISCHARGEOB',                     &
+    SHORT_NAME              = 'DISCHARGE',                     &
     LONG_NAME               = 'river_discharge_at_ocean_points',      &
     UNITS                   = 'kg m-2 s-1',          &
     DIMS                    = MAPL_DimsHorzOnly,              &
@@ -461,6 +518,56 @@ module GEOS_OceanbiogeochemGridCompMod
     RESTART                 = MAPL_RestartSkip,               &
     RC=STATUS )
     VERIFY_(STATUS)
+
+    if (OCL_Assim/=0) then
+      call MAPL_AddImportSpec(GC,                                &
+      SHORT_NAME        = 'CHLA',                                &
+      LONG_NAME         = 'Satellite Chlorophyll Concentration', &
+      UNITS             = 'mg m-3',                              &
+      DIMS              = MAPL_DimsHorzOnly,                     &
+      VLOCATION         = MAPL_VLocationNone,     RC=STATUS)
+      VERIFY_(STATUS)
+
+      call MAPL_AddImportSpec(GC,                                &
+      SHORT_NAME        = 'MONCHLA',                             &
+      LONG_NAME         = 'Satellite Chlorophyll Concentration', &
+      UNITS             = 'mg m-3',                              &
+      DIMS              = MAPL_DimsHorzOnly,                     &
+      VLOCATION         = MAPL_VLocationNone,     RC=STATUS)
+      VERIFY_(STATUS)
+
+      call MAPL_AddExportSpec(GC,                                &
+      SHORT_NAME        = 'CHLA',                                &
+      LONG_NAME         = 'Chlorophyll Concentration',           &
+      UNITS             = 'mg m-3',                              &
+      DIMS              = MAPL_DimsHorzOnly,                     &
+      VLOCATION         = MAPL_VLocationNone,     RC=STATUS)
+      VERIFY_(STATUS)
+
+!      call MAPL_AddImportSpec(GC,                               &
+!      SHORT_NAME        = 'SATPIC',                             &
+!      LONG_NAME         = 'Satellite Calcite Concentration',    &
+!      UNITS             = 'mol m-3',                            &
+!      DIMS              = MAPL_DimsHorzOnly,                    &
+!      VLOCATION  = MAPL_VLocationNone,            RC=STATUS)
+!      VERIFY_(STATUS)
+
+!      call MAPL_AddImportSpec(GC,                               &
+!      SHORT_NAME        = 'MONPIC',                             &
+!      LONG_NAME         = 'Satellite Calcite Concentration',    &
+!      UNITS             = 'mol m-3',                            &
+!      DIMS              = MAPL_DimsHorzOnly,                    &
+!      VLOCATION  = MAPL_VLocationNone,            RC=STATUS)
+!      VERIFY_(STATUS)
+    
+!      call MAPL_AddExportSpec(GC,                               &
+!      SHORT_NAME        = 'SATPIC',                             &
+!      LONG_NAME         = 'Satellite Calcite Concentration',    &
+!      UNITS             = 'mol m-3',                            &
+!      DIMS              = MAPL_DimsHorzOnly,                    &
+!      VLOCATION         = MAPL_VLocationNone,     RC=STATUS)
+!      VERIFY_(STATUS)
+    endif 
 
 #ifdef USE_ODAS
     call MAPL_AddInternalSpec(GC,                             &
@@ -856,10 +963,15 @@ module GEOS_OceanbiogeochemGridCompMod
     character(len=ESMF_MAXSTR)          :: COMP_NAME
 
     type (MAPL_MetaComp),   pointer     :: MAPL => null()
-    type (T_OBIO_STATE),    pointer     :: State => null()
+!    type (T_OBIO_STATE),    pointer     :: State => null()
     type (OBIO_wrap)                    :: WRAP
+    type (OBIO_ASSIM)                   :: assimwrap
 !    type (ESMF_Bundle)                  :: BUNDLE
     integer                             :: DoBio
+    integer                             :: IM,JM
+
+    type (rh_wrap) :: rhwrap
+!    type(ESMF_RouteHandle), pointer :: rh
 
 ! Begin
 !------
@@ -877,6 +989,9 @@ module GEOS_OceanbiogeochemGridCompMod
 !----------------------------
 
     call MAPL_GetObjectFromGC ( GC, MAPL, RC=STATUS )
+    
+    call MAPL_Get(MAPL, IM= IM, JM=JM, RC=STATUS )
+    VERIFY_(STATUS)
 
 ! Initialize Full Ocean biology, Get DEBUG parameter from configuration
 !----------------------------------------------------------------------
@@ -900,6 +1015,23 @@ module GEOS_OceanbiogeochemGridCompMod
 ! ----------------------------------------------------
 
     call ESMF_UserCompSetInternalState ( GC, 'OBIO_state', WRAP, STATUS ); VERIFY_(STATUS)
+
+    if (OCL_Assim/=0) then
+      allocate( AState, __STAT__ )
+      allocate(AState%wtmod(IM,JM), __STAT__) 
+      allocate(AState%wtmodp(IM,JM), __STAT__) 
+      AState%wtmod=0.0
+      AState%ifst=0;
+      AState%wtmodp=0.0
+      AState%ifstp=0;
+    
+      assimwrap%PTR => AState
+
+      call ESMF_UserCompSetInternalState ( GC, 'OBIO_ASSIM', assimWRAP, STATUS ); VERIFY_(STATUS)
+
+      call initialize_rh(__RC__)
+
+    endif
 
 ! Initialize biology parameters in private state
 !-----------------------------------------------
@@ -926,6 +1058,46 @@ module GEOS_OceanbiogeochemGridCompMod
 !---------
 
     RETURN_(ESMF_SUCCESS)
+
+contains
+
+  subroutine initialize_rh(rc)
+
+    type(ESMF_Grid)  :: grid
+    type(ESMF_Field) :: field
+!    type(ESMF_RouteHandle), pointer :: rh
+    real, pointer    :: ptr(:,:)
+    integer, optional, intent(out)  :: rc
+    integer   :: status, dimn
+    INTEGER, POINTER, DIMENSION(:) :: data_ptr_1D  
+    type(ESMF_Array)        :: srcARR
+    integer :: glbcount(3), localcounts(3)
+
+    call ESMF_GridCompGet(GC,  grid=grid, __RC__)
+    call MAPL_GridGet(GRID, localCellCountPerDim=localcounts, globalCellCountPerDim=glbcount, RC=STATUS)
+   ! print*, 'glbcount ', glbcount(1:2)
+   !print*, 'localcounts ', localcounts(1:2) 
+    allocate(ptr(0:localcounts(1)+1,0:localcounts(2)+1))
+    field = ESMF_FieldCreate(grid, ptr, &
+                  totalLWidth=[1,1], totalUWidth=[1,1], rc=status)
+    VERIFY_(status)
+    call ESMF_FieldValidate(field, rc=status)
+    VERIFY_(status)
+    call ESMF_FieldGet(field, farrayPtr=ptr, rc=status)
+!    print*, 'initial_rh status ', status 
+    VERIFY_(status)
+    ptr=0.
+
+    call ESMF_UserCompGetInternalState ( GC, 'Route_Handle',rhwrap,status )
+    VERIFY_(STATUS)
+    rh => rhwrap%ptr
+
+    call ESMF_FieldHaloStore(field, rh, __RC__)
+    call ESMF_FieldDestroy(field,__RC__)
+
+    deallocate(ptr)
+
+   end subroutine initialize_rh
 
   end subroutine Initialize
 
@@ -959,31 +1131,46 @@ module GEOS_OceanbiogeochemGridCompMod
 ! Locals
 
     type (MAPL_MetaComp), pointer    :: MAPL => null()
-    type (T_OBIO_STATE),  pointer    :: State => null()
+!    type (T_OBIO_STATE),  pointer    :: State => null()
     type (OBIO_wrap)                 :: WRAP
+    type (OBIO_ASSIM)                :: assimwrap
+!    type (oclassim)                  :: assimchl
 !    type (ESMF_Bundle)              :: INTERNAL
     type (ESMF_State)                :: INTERNAL
     type (ESMF_Time)                 :: CURRENTTIME
+    type (ESMF_Time)                 :: startTime,nextTime, ltime
+
+    type(ESMF_TimeInterval) :: timeinterval1
+ 
     character(len=ESMF_MAXSTR)       :: DATAFILE
     type (ESMF_TimeInterval)         :: DTint
     type (MAPL_SunOrbit)             :: ORBIT
 
-    real, dimension(:,:), allocatable :: BIO
-    real, dimension(:),   allocatable :: AVGQ1
-    real, dimension(:),   allocatable :: CCHLRATIO1
-    real, dimension(:),   allocatable :: GCMAX
-    real, dimension(:),   allocatable :: WSSC
-    real, dimension(:),   allocatable :: PPZ
-    real, dimension(:,:), allocatable :: RIKD
-    real, dimension(:,:), allocatable :: COSZ
-    real, dimension(:,:), allocatable :: SLR
-    real, dimension(:,:), allocatable :: WGHT
-    real, dimension(:,:), allocatable :: DISCHRG
+
+    type(ESMF_Grid)  :: grid
+    type(ESMF_Field) :: field
+    type (rh_wrap) :: rhwrap
+!    type(ESMF_RouteHandle), pointer :: rh
+    real, pointer          :: ptr(:,:)
+
+    real, dimension(:,:),   allocatable :: BIO
+    real, dimension(:),     allocatable :: AVGQ1
+    real, dimension(:),     allocatable :: CCHLRATIO1
+    real, dimension(:),     allocatable :: GCMAX
+    real, dimension(:),     allocatable :: WSSC
+    real, dimension(:),     allocatable :: PPZ
+    real, dimension(:,:),   allocatable :: RIKD
+    real, dimension(:,:),   allocatable :: COSZ
+    real, dimension(:,:),   allocatable :: SLR
+    real, dimension(:,:),   allocatable :: WGHT
+    real, dimension(:,:),   allocatable :: DISCHRG
+    real, dimension(:,:,:), allocatable :: P
+!    real, dimension(:,:,:), allocatable :: satchl
 
     real, pointer, dimension(:,:) :: LONS => null()
     real, pointer, dimension(:,:) :: LATS => null()
 
-    logical :: IS_MIDNIGHT
+    logical :: IS_MIDNIGHT, IS_NEWMON
 
     real    :: PCO
     real    :: pHsfc
@@ -993,8 +1180,13 @@ module GEOS_OceanbiogeochemGridCompMod
     real*8  :: DT8
 
 #include "definebio.h"
+#include "oclassim.h"
+
     integer :: IM,JM,LM,i,j,k,n
     integer :: YY,DOY,MM,DD,hr,mn,sec
+
+    integer :: MM2,DD2,hr2,mn2,sec2,DOY1,DOY2
+
     real    :: slp,wspd,Fedep,Fe,fnoice
     real    :: aco2
     real    :: discharg
@@ -1009,6 +1201,7 @@ module GEOS_OceanbiogeochemGridCompMod
     real, pointer, dimension(:,:,:) :: T => null()
     real, pointer, dimension(:,:,:) :: S => null()
     real, pointer, dimension(:,:,:) :: MASK => null()
+    real, pointer, dimension(:,:,:) :: DEPTH => null()
     real, pointer, dimension(:,:,:) :: TIRRQ => null()
     real, pointer, dimension(:,:,:) :: CDOMABSQ => null()
     real, pointer, dimension(:,:)   :: FRACICE => null()
@@ -1018,6 +1211,12 @@ module GEOS_OceanbiogeochemGridCompMod
     real, pointer, dimension(:,:,:) :: SED_DUST => null()
     real, pointer, dimension(:,:)   :: CO2SC => null()
     real, pointer, dimension(:,:)   :: DISCHARGE => null()
+    real, pointer, dimension(:,:)   :: SATCHLA => null() 
+    real, pointer, dimension(:,:)   :: MONCHLA => null()
+    real, pointer, dimension(:,:)   :: CHLAex => null()
+    real, pointer, dimension(:,:)   :: SATPIC => null() 
+    real, pointer, dimension(:,:)   :: MONPIC => null()
+    real, pointer, dimension(:,:)   :: PICex => null()
 
 ! pointers to export
 
@@ -1114,7 +1313,12 @@ module GEOS_OceanbiogeochemGridCompMod
 !------------------------------
 
     call ESMF_UserCompGetInternalState(GC, 'OBIO_state', WRAP, STATUS); VERIFY_(STATUS)
-    State => WRAP%PTR
+    State  => WRAP%PTR
+
+    if (OCL_Assim/=0) then
+      call ESMF_UserCompGetInternalState ( GC, 'OBIO_ASSIM', assimWRAP, STATUS ); VERIFY_(STATUS)
+      AState => assimWRAP%PTR
+    endif
 
 ! Get Time step
 !--------------
@@ -1170,6 +1374,8 @@ module GEOS_OceanbiogeochemGridCompMod
     VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, MASK,   'MOM_3D_MASK',   RC=STATUS)
     VERIFY_(STATUS)
+    call MAPL_GetPointer(IMPORT, DEPTH,   'DEPTH',   RC=STATUS)
+    VERIFY_(STATUS)
 !    call MAPL_GetPointer(IMPORT, FRACICE, 'FRACICE', RC=STATUS)
 !    VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, FRICE, 'FRACICE', RC=STATUS)
@@ -1184,8 +1390,26 @@ module GEOS_OceanbiogeochemGridCompMod
     VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, CO2SC,   'CO2SC',   RC=STATUS)
     VERIFY_(STATUS)
-    call MAPL_GetPointer(IMPORT, DISCHARGE,   'DISCHARGEOB',   RC=STATUS)
+    call MAPL_GetPointer(IMPORT, DISCHARGE,   'DISCHARGE',   RC=STATUS)
     VERIFY_(STATUS)
+
+    if (OCL_Assim/=0) then 
+      call MAPL_GetPointer(IMPORT, SATCHLA,  'CHLA',    RC=STATUS)
+      VERIFY_(STATUS)
+      call MAPL_GetPointer(IMPORT, MONCHLA,  'MONCHLA', RC=STATUS)
+      VERIFY_(STATUS)
+      call MAPL_GetPointer(EXPORT, CHLAex,   'CHLA',    RC=STATUS)
+      VERIFY_(STATUS)
+      if(associated(CHLAex)) CHLAex = MONCHLA
+
+!      call MAPL_GetPointer(IMPORT, SATPIC,  'SATPIC',   RC=STATUS)
+!      VERIFY_(STATUS)
+!      call MAPL_GetPointer(IMPORT, MONPIC,  'MONPIC',   RC=STATUS)
+!      VERIFY_(STATUS)
+!      call MAPL_GetPointer(EXPORT, PICex,   'SATPIC',   RC=STATUS)
+!      VERIFY_(STATUS)
+!      if(associated(PICex)) PICex = MONPIC 
+    endif
 
 ! Pointers to Internals
 !----------------------
@@ -1288,7 +1512,7 @@ module GEOS_OceanbiogeochemGridCompMod
 ! Get parameters from configuration
 !----------------------------------
 
-    call ESMF_ClockGet(CLOCK,       currTime=CURRENTTIME, RC=STATUS)
+    call ESMF_ClockGet(CLOCK, currTime=CURRENTTIME, RC=STATUS)
     VERIFY_(STATUS)
     call ESMF_TimeGet (CURRENTTIME, YY=YY, DayOfYear=DOY,   &
           mm=MM, dd=DD, h=hr, m=mn, s=sec, RC=STATUS)
@@ -1301,6 +1525,12 @@ module GEOS_OceanbiogeochemGridCompMod
       IS_MIDNIGHT = .true.
     else
       IS_MIDNIGHT = .false.
+    endif 
+
+    if (dd==1 .and. hr==0 .and. mn==0 .and. sec==0) then
+      IS_NEWMON = .true.
+    else
+      IS_NEWMON = .false.
     endif 
 
 !    aco2=368.6
@@ -1328,6 +1558,77 @@ module GEOS_OceanbiogeochemGridCompMod
     allocate(CCHLRATIO1(LM),                 __STAT__)
     allocate(RIKD(LM,nchl),                  __STAT__)
     allocate(PPZ(nchl),                      __STAT__)
+    allocate(P(IM,JM,ntyp),                  __STAT__)
+
+    P=0.0
+
+    if (OCL_Assim/=0) then
+      if(IS_NEWMON) then
+        AState%wtmod=0.0
+        AState%ifst=0;
+        AState%wtmodp=0.0
+        AState%ifstp=0;
+      endif
+
+      if (is_midnight .or. is_newmon ) then
+        call ESMF_UserCompGetInternalState ( GC, 'Route_Handle',rhwrap,status )
+        VERIFY_(STATUS)
+        rh => rhwrap%ptr
+
+        P(:,:,1)  = NITRATE(:,:,1)
+        P(:,:,2)  = AMMON(:,:,1)
+        P(:,:,3)  = SILICA(:,:,1)   
+        P(:,:,4)  = IRON(:,:,1)
+        P(:,:,5)  = DIATOM(:,:,1)
+        P(:,:,6)  = CHLORO(:,:,1)
+        P(:,:,7)  = CYANO(:,:,1)
+        P(:,:,8)  = COCCO(:,:,1)
+        P(:,:,9)  = DINO(:,:,1)
+        P(:,:,10) = PHAEO(:,:,1)
+        P(:,:,11) = HERB(:,:,1)
+        P(:,:,12) = CDET(:,:,1)
+        P(:,:,13) = SDET(:,:,1)
+        P(:,:,14) = FDET(:,:,1)
+        P(:,:,15) = DOC(:,:,1)
+        P(:,:,16) = DIC(:,:,1)
+        P(:,:,17) = ALK(:,:,1)
+        P(:,:,18) = PIC(:,:,1)
+        P(:,:,19) = CDC(:,:,1)
+
+#ifdef Assim_Chl
+        call assim(GC,rh,YY,MM,DD,IM,JM,LM,LONS,LATS,P,satchla,monchla,  &
+             FRICE,CCHLRATIO(:,:,1),State%cnratio,State%cfratio,      &
+             AState%wtmod,AState%ifst,mask(:,:,1),DEPTH,rc=status)
+        VERIFY_(STATUS)
+#endif
+
+#ifdef Assim_Pic
+!        call assimpic(GC,rh,YY,MM,DD,IM,JM,LONS,LATS,P,satpic,monpic,  &
+!              FRICE,AState%wtmodp,AState%ifstp,mask(:,:,1),rc=status)
+!        VERIFY_(STATUS)
+#endif
+
+        NITRATE(:,:,1) = P(:,:,1)
+        AMMON(:,:,1)   = P(:,:,2)
+        SILICA(:,:,1)  = P(:,:,3)
+        IRON(:,:,1)    = P(:,:,4)
+        DIATOM(:,:,1)  = P(:,:,5)
+        CHLORO(:,:,1)  = P(:,:,6)
+        CYANO(:,:,1)   = P(:,:,7)
+        COCCO(:,:,1)   = P(:,:,8)
+        DINO(:,:,1)    = P(:,:,9)
+        PHAEO(:,:,1)   = P(:,:,10)
+        HERB(:,:,1)    = P(:,:,11)
+        CDET(:,:,1)    = P(:,:,12)
+        SDET(:,:,1)    = P(:,:,13)
+        FDET(:,:,1)    = P(:,:,14)
+        DOC(:,:,1)     = P(:,:,15)
+        DIC(:,:,1)     = P(:,:,16)
+        ALK(:,:,1)     = P(:,:,17)
+        PIC(:,:,1)     = P(:,:,18)
+        CDC(:,:,1)     = P(:,:,19)
+      endif
+    endif
 
     do j = 1, JM
      do i = 1, IM 
@@ -1512,6 +1813,7 @@ BIO = max(BIO,0.0)    !reduce MOM4 propensity for negative values
     deallocate(PPZ   )
     deallocate(WGHT)
     deallocate(dischrg)
+    deallocate(P     )
 
 !  All done
 !-----------
@@ -1522,6 +1824,84 @@ BIO = max(BIO,0.0)    !reduce MOM4 propensity for negative values
     RETURN_(ESMF_SUCCESS)
 
   end subroutine RUN
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+  subroutine Finalize ( gc, import, export, clock, rc )
+    
+! !ARGUMENTS:
+    
+  type(ESMF_GridComp), intent(INOUT) :: gc     ! Gridded component 
+  type(ESMF_State),    intent(INOUT) :: import ! Import state
+  type(ESMF_State),    intent(INOUT) :: export ! Export state
+  type(ESMF_Clock),    intent(INOUT) :: clock  ! The supervisor clock
+  integer, optional,   intent(  OUT) :: rc     ! Error code:
+
+!EOP
+
+    type (MAPL_MetaComp), pointer:: MAPL
+
+! ErrLog Variables
+    
+    character(len=ESMF_MAXSTR)       :: IAm
+    integer                          :: STATUS
+    character(len=ESMF_MAXSTR)       :: COMP_NAME
+
+! Locals
+
+    type (OBIO_ASSIM)        :: assimwrap
+    integer                  :: OCL_Assim
+
+! Get the target components name and set-up traceback handle.
+! -----------------------------------------------------------
+
+    Iam = "Finalize"
+    call ESMF_GridCompGet(GC, NAME=COMP_NAME, RC=status )
+    VERIFY_(STATUS)
+    Iam = trim(comp_name) // Iam
+
+! Get my internal MAPL_Generic state
+!-----------------------------------
+
+    call MAPL_GetObjectFromGC ( GC, MAPL, RC=status)
+    VERIFY_(STATUS)
+
+! Profilers
+!----------
+
+    call MAPL_TimerOn(MAPL,"TOTAL"   )
+    call MAPL_TimerOn(MAPL,"FINALIZE")
+
+! Get the  private internal state
+!--------------------------------------
+
+    if (OCL_Assim/=0) then 
+!      call ESMF_UserCompGetInternalState ( GC, 'OBIO_ASSIM', assimWRAP, STATUS ); VERIFY_(STATUS)
+!      AState => assimWRAP%PTR
+
+      call ESMF_FieldHaloRelease(rh, __RC__)
+
+      deallocate(State)
+      deallocate(AState)
+      deallocate(AState%wtmod) 
+      deallocate(AState%wtmodp) 
+      deallocate(rh)
+    endif
+
+    call MAPL_TimerOff(MAPL,"FINALIZE")
+    call MAPL_TimerOff(MAPL,"TOTAL"   )
+
+! Generic Finalize
+! ------------------
+
+    call MAPL_GenericFinalize( GC, IMPORT, EXPORT, CLOCK, RC=status )
+    VERIFY_(STATUS)
+
+! All Done
+!---------
+
+    RETURN_(ESMF_SUCCESS)
+  end subroutine Finalize
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 

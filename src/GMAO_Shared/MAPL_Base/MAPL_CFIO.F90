@@ -2957,7 +2957,7 @@ contains
        !character(len=256) :: FILENAME
        character(len=1024) :: FILENAME
        integer :: nymd, nhms
-       logical :: timeInterp=.false., VERB = .false., change_resolution, do_xshift, single_point, fcubed
+       logical :: timeInterp=.false., VERB = .false., change_resolution, do_xshift, single_point, fcubed, ftpolar
        integer, allocatable    :: gridToFieldMap(:)
        integer                 :: gridRank
        integer                 :: comm
@@ -3335,6 +3335,12 @@ contains
         fcubed = .false.
     end if
 
+    if ( IM==1440 .and. JM == 1080 )  then
+        ftpolar = .true.
+    else  
+        ftpolar = .false.
+    end if
+
     do_xshift = .FALSE. ! Initialize: do not shift
 
     if ( IM0==1 .AND. JM0==1 ) then
@@ -3345,6 +3351,8 @@ contains
        ! never shift if cubed
        if (.not.fcubed) do_xshift = abs(LONSfile(1)+180._8) .GT. abs(LONSfile(2)-LONSfile(1))
     end if
+
+    if (ftpolar) do_xshift = .FALSE.
 
     if (change_resolution .and. RegridCnv) then
 

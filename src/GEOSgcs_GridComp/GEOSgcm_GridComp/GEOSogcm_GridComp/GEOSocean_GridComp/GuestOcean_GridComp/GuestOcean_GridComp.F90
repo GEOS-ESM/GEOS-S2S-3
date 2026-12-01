@@ -342,6 +342,24 @@ contains
        VERIFY_(STATUS)
     endif
 
+     call MAPL_AddImportSpec(GC,                               &
+         SHORT_NAME         = 'TEMP_R',                            &
+         LONG_NAME          = 'conservative_temperature',             &
+         UNITS              = 'K',                                 &
+         DIMS               = MAPL_DimsHorzVert,                   &
+         VLOCATION          = MAPL_VLocationCenter,                &
+         RC=STATUS  )
+     VERIFY_(STATUS)
+  
+     call MAPL_AddImportSpec(GC,                               &
+         SHORT_NAME         = 'SALT_R',                                 &
+         LONG_NAME          = 'salinity',                          &
+         UNITS              = 'psu',                               &
+         DIMS               = MAPL_DimsHorzVert,                   &
+         VLOCATION          = MAPL_VLocationCenter,                &
+         RC=STATUS  )
+     VERIFY_(STATUS)
+
 !  ! Need to have this internal state to fill in orphan points:
      
     call MAPL_AddInternalSpec(GC,                                 &
@@ -607,6 +625,11 @@ contains
             SHORT_NAME = 'MOM_3D_MASK',                               &
             CHILD_ID   = OCN,                                         &
             RC=STATUS  )
+       call MAPL_AddExportSpec ( GC   ,                          &
+            SHORT_NAME = 'DEPTH',                                     &
+            CHILD_ID   = OCN,                                         &
+            RC=STATUS  )
+       VERIFY_(STATUS)
     end if
     
 !EOS
@@ -895,6 +918,8 @@ contains
     real, pointer :: FHOCN(:,:)
     real, pointer :: FRESH(:,:)
     real, pointer :: FSALT(:,:)
+    real, pointer :: TEMP_R(:,:,:)
+    real, pointer :: SALT_R(:,:,:)
 
 ! Pointers to Exports
     
@@ -1091,6 +1116,9 @@ contains
        call MAPL_GetPointer(IMPORT, FRESH, 'FRESH'   , RC=STATUS); VERIFY_(STATUS)
        call MAPL_GetPointer(IMPORT, FSALT, 'FSALT'   , RC=STATUS); VERIFY_(STATUS)
 
+       call MAPL_GetPointer(IMPORT, TEMP_R, 'TEMP_R', RC=STATUS); VERIFY_(STATUS)
+       call MAPL_GetPointer(IMPORT, SALT_R, 'SALT_R', RC=STATUS); VERIFY_(STATUS)
+
 ! Get pointers from ImExState
 !----------------------------
        if(Do_DATASEA==0) then
@@ -1110,6 +1138,9 @@ contains
           call MAPL_GetPointer(GIM(OCN), RAIN, 'RAIN'  , RC=STATUS); VERIFY_(STATUS)
           call MAPL_GetPointer(GIM(OCN), SNOW, 'SNOW'  , RC=STATUS); VERIFY_(STATUS)
           call MAPL_GetPointer(GIM(OCN), SFLX, 'SFLX'  , RC=STATUS); VERIFY_(STATUS)
+
+          call MAPL_GetPointer(GIM(OCN), TEMP_R, 'TEMP_R'  , RC=STATUS); VERIFY_(STATUS)
+          call MAPL_GetPointer(GIM(OCN), SALT_R, 'SALT_R'  , RC=STATUS); VERIFY_(STATUS)
        end if
        
        call MAPL_GetPointer(GEX(OCN), TW,   'TW'  , alloc=.true., RC=STATUS); VERIFY_(STATUS)
