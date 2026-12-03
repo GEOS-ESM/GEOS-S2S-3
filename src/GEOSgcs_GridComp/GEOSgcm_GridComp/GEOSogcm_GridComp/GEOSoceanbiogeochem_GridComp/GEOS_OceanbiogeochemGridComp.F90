@@ -1612,7 +1612,7 @@ contains
         P(:,:,19) = CDC(:,:,1)
 
 #ifdef Assim_Chl
-        call assim(GC,rh,YY,MM,DD,IM,JM,LM,LONS,LATS,P,satchla,monchla,  &
+        call assim(GC,rh,YY,MM,DD,IM,JM,LONS,LATS,P,satchla,monchla,  &
              FRICE,CCHLRATIO(:,:,1),State%cnratio,State%cfratio,      &
              AState%wtmod,AState%ifst,mask(:,:,1),DEPTH,rc=status)
         VERIFY_(STATUS)

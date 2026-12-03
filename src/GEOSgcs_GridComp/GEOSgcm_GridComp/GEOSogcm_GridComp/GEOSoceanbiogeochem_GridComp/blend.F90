@@ -20,10 +20,11 @@ module assim_mod
   real, parameter :: wtmon = 0.25, epsilon = 0.0001
   integer         :: status, nsea
   integer         :: i,j
+  integer         :: nlimo,nlimc
 
 contains
 
-  subroutine assim(GC,rh,iyr,imo,iday,im,jm,km,lons,lats,P,satchl,achlmon,  &
+  subroutine assim(GC,rh,iyr,imo,iday,im,jm,lons,lats,P,satchl,achlmon,  &
                    frice,cchlratio,cnratio,cfratio,wtmod,ifst,mask,depth,rc)
 
   !  Blends satellite and model chlorophyll data together.  Satellite
@@ -45,7 +46,7 @@ contains
         real cnratio,cfratio
         real wtmod(im,jm)
         real mask(im,jm)
-        real depth(im,jm,km)
+        real depth(im,jm)
 
         integer n
         real rmins,rmaxs,chlsmonwt,tot,wti
@@ -175,6 +176,9 @@ contains
         rmins2 = 9999.0
         rmaxs2 = -9999.0
 
+        nlimo=0
+        nlimc=0
+
   !  Re-initialize
         do j = 1,jm
          do i = 1,im
@@ -186,10 +190,16 @@ contains
           tot = max(tot,1.0E-36)
           deltaC = cblend(i,j) - tot
   !         deltaC = deltaC/2.0   !incremental re-init
-          if (maxval(depth(i,j,:))>200.0 .and. P(i,j,nnut+2) .gt. 5.0) then
-           if (deltaC .gt. 0.0)deltaC = 0.0
-          elseif (maxval(depth(i,j,:))<=200.0 .and. P(i,j,nnut+2) .gt. 10.0) then
-           if (deltaC .gt. 0.0)deltaC = 0.0
+          if (depth(i,j)>200.0 .and. maxval(P(i,j,nnut+1:npe)) .gt. 3.0) then
+           if (deltaC .gt. 0.0) then 
+             deltaC = 0.0
+             nlimo=nlimo+1
+           endif
+          elseif (depth(i,j)<=200.0 .and. maxval(P(i,j,nnut+1:npe)) .gt. 5.0) then
+           if (deltaC .gt. 0.0) then 
+             deltaC = 0.0
+             nlimc=nlimc+1
+           endif
           endif
 !
           fndia = P(i,j,nnut+1)/tot
@@ -241,6 +251,7 @@ contains
          enddo
         enddo
 
+        write(6,*)'no. nlimo nlimc = ', nlimo, nlimc
         !write(6,*)'Mm  deltaC ', rmins2,rmaxs2, minval(cblend), maxval(cblend)
 
         P = max(P,0.0) 
