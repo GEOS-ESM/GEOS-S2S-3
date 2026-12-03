@@ -95,6 +95,8 @@ module MOM_GEOS5PlugMod
 
   logical :: DUAL_OCEAN
 
+  integer :: GiOCN_RES
+
 contains
 
 
@@ -152,6 +154,8 @@ contains
     call MAPL_GetResource(MAPL, iDUAL_OCEAN, 'DUAL_OCEAN:', default=0, RC=STATUS )
     DUAL_OCEAN = iDUAL_OCEAN /= 0
 
+    call MAPL_GetResource ( MAPL, GiOCN_RES, Label="GiOCEAN_RESTORE:",DEFAULT=0, RC=STATUS)
+    VERIFY_(STATUS)
 
 !BOS
 
@@ -369,23 +373,25 @@ contains
        VERIFY_(STATUS)
     end if
 
-    call MAPL_AddImportSpec(GC,                               &
-         SHORT_NAME         = 'TEMP_R',                            &
-         LONG_NAME          = 'conservative_temperature',             &
-         UNITS              = 'K',                                 &
-         DIMS               = MAPL_DimsHorzVert,                   &
-         VLOCATION          = MAPL_VLocationCenter,                &
-         RC=STATUS  )                                              
-    VERIFY_(STATUS)         
+   if (GiOCN_RES/=0) then 
+     call MAPL_AddImportSpec(GC,                               &
+          SHORT_NAME         = 'TEMP_R',                            &
+          LONG_NAME          = 'conservative_temperature',             &
+          UNITS              = 'K',                                 &
+          DIMS               = MAPL_DimsHorzVert,                   &
+          VLOCATION          = MAPL_VLocationCenter,                &
+          RC=STATUS  )                                              
+     VERIFY_(STATUS)         
          
-    call MAPL_AddImportSpec(GC,                               &
-         SHORT_NAME         = 'SALT_R',                                 &
-         LONG_NAME          = 'salinity',                          &
-         UNITS              = 'psu',                               &
-         DIMS               = MAPL_DimsHorzVert,                   &
-         VLOCATION          = MAPL_VLocationCenter,                &
-         RC=STATUS  )       
-    VERIFY_(STATUS)         
+     call MAPL_AddImportSpec(GC,                               &
+          SHORT_NAME         = 'SALT_R',                                 &
+          LONG_NAME          = 'salinity',                          &
+          UNITS              = 'psu',                               &
+          DIMS               = MAPL_DimsHorzVert,                   &
+          VLOCATION          = MAPL_VLocationCenter,                &
+          RC=STATUS  )       
+     VERIFY_(STATUS)         
+   endif
 
 !  !EXPORT STATE:
 
@@ -1314,8 +1320,10 @@ contains
     call MAPL_GetPointer(IMPORT, STROCNYB, 'STROCNYB', RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, AICEU, 'AICEU', RC=STATUS); VERIFY_(STATUS)
 
-    call MAPL_GetPointer(IMPORT, TEMP_R, 'TEMP_R', RC=STATUS); VERIFY_(STATUS)
-    call MAPL_GetPointer(IMPORT, SALT_R, 'SALT_R', RC=STATUS); VERIFY_(STATUS)
+    if (GiOCN_RES/=0) then 
+      call MAPL_GetPointer(IMPORT, TEMP_R, 'TEMP_R', RC=STATUS); VERIFY_(STATUS)
+      call MAPL_GetPointer(IMPORT, SALT_R, 'SALT_R', RC=STATUS); VERIFY_(STATUS)
+    endif
 
 ! Get EXPORT pointers
 !--------------------
@@ -1468,22 +1476,24 @@ contains
        if(tracer_index > 0) call mom4_put_prog_tracer(tracer_index,H)
     end do
 !
-    if(modulo(HR,6)==0 .and.  MN==0 .and. SC==0) then
-      i=-1
-      H = real(SALT_R,kind=G5KIND)
-      where(H == MAPL_UNDEF .or. MASK <= 0.0) H=real(0.0,kind=G5KIND)
-      call mom4_get_salinity_index(i)      
-      if(i > 0) call mom4_put_prog_tracer(i,H)
+    if (GiOCN_RES/=0) then 
+      if(modulo(HR,6)==0 .and.  MN==0 .and. SC==0) then
+        i=-1
+        H = real(SALT_R,kind=G5KIND)
+        where(H == MAPL_UNDEF .or. MASK <= 0.0) H=real(0.0,kind=G5KIND)
+        call mom4_get_salinity_index(i)      
+        if(i > 0) call mom4_put_prog_tracer(i,H)
 
-      i=-1
-      H = real(TEMP_R,kind=G5KIND)
-      where(H == MAPL_UNDEF .or. MASK <= 0.0)
-        H=real(0.0,kind=G5KIND)
-      elsewhere
-        H = real(H-MAPL_TICE,kind=G5KIND)
-      endwhere 
-      call mom4_get_temperature_index(i)
-      if(i > 0) call mom4_put_prog_tracer(i,H)
+        i=-1
+        H = real(TEMP_R,kind=G5KIND)
+        where(H == MAPL_UNDEF .or. MASK <= 0.0)
+          H=real(0.0,kind=G5KIND)
+        elsewhere
+          H = real(H-MAPL_TICE,kind=G5KIND)
+        endwhere 
+        call mom4_get_temperature_index(i)
+        if(i > 0) call mom4_put_prog_tracer(i,H)
+      endif
     endif
 
 ! Run MOM for one time step

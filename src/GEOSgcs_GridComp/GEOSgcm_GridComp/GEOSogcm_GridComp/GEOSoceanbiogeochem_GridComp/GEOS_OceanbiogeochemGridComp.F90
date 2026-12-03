@@ -370,11 +370,12 @@ module GEOS_OceanbiogeochemGridCompMod
     VERIFY_(STATUS)
 
     call MAPL_AddImportSpec(GC,                               &
-    SHORT_NAME = 'DEPTH',                                     &
-    LONG_NAME  = 'layer_depth',                               &
+    SHORT_NAME = 'BDEPTH',                                     &
+    LONG_NAME  = 'topographic_depth',                               &
     UNITS      = 'm',                                         &
-    DIMS       = MAPL_DimsHorzVert,                           &
-    VLOCATION  = MAPL_VLocationCenter,                        &
+    !DIMS       = MAPL_DimsHorzVert,                           &
+    DIMS       = MAPL_DimsHorzOnly,                           &
+    VLOCATION  = MAPL_VLocationNone,                        &
     !RESTART    = MAPL_RestartSkip,                            &
     RC=STATUS  )
     VERIFY_(STATUS)
@@ -568,6 +569,15 @@ module GEOS_OceanbiogeochemGridCompMod
 !      VLOCATION         = MAPL_VLocationNone,     RC=STATUS)
 !      VERIFY_(STATUS)
     endif 
+
+    call MAPL_AddExportSpec(GC,                               &
+    SHORT_NAME = 'BDEPTH',                                     &
+    LONG_NAME  = 'topographic_depth',                               &
+    UNITS      = 'm',                                         &
+    DIMS       = MAPL_DimsHorzOnly,                           &
+    VLOCATION  = MAPL_VLocationNone,                        &
+    RC=STATUS  )
+    VERIFY_(STATUS)
 
 #ifdef USE_ODAS
     call MAPL_AddInternalSpec(GC,                             &
@@ -1201,7 +1211,9 @@ contains
     real, pointer, dimension(:,:,:) :: T => null()
     real, pointer, dimension(:,:,:) :: S => null()
     real, pointer, dimension(:,:,:) :: MASK => null()
-    real, pointer, dimension(:,:,:) :: DEPTH => null()
+    !real, pointer, dimension(:,:,:) :: DEPTH => null()
+    real, pointer, dimension(:,:) :: DEPTH => null()
+    real, pointer, dimension(:,:) :: DEPTHex => null()
     real, pointer, dimension(:,:,:) :: TIRRQ => null()
     real, pointer, dimension(:,:,:) :: CDOMABSQ => null()
     real, pointer, dimension(:,:)   :: FRACICE => null()
@@ -1354,6 +1366,8 @@ contains
     VERIFY_(STATUS)
     call MAPL_GetPointer(EXPORT, DOUT,  'DISCHARGE',  RC=STATUS)
     VERIFY_(STATUS)
+    call MAPL_GetPointer(EXPORT, DEPTHex,   'BDEPTH',   RC=STATUS)
+    VERIFY_(STATUS)
 
 ! Pointers to Imports
 !--------------------
@@ -1374,7 +1388,7 @@ contains
     VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, MASK,   'MOM_3D_MASK',   RC=STATUS)
     VERIFY_(STATUS)
-    call MAPL_GetPointer(IMPORT, DEPTH,   'DEPTH',   RC=STATUS)
+    call MAPL_GetPointer(IMPORT, DEPTH,   'BDEPTH',   RC=STATUS)
     VERIFY_(STATUS)
 !    call MAPL_GetPointer(IMPORT, FRACICE, 'FRACICE', RC=STATUS)
 !    VERIFY_(STATUS)
@@ -1561,6 +1575,8 @@ contains
     allocate(P(IM,JM,ntyp),                  __STAT__)
 
     P=0.0
+
+    if(associated(DEPTHex)) DEPTHex=DEPTH
 
     if (OCL_Assim/=0) then
       if(IS_NEWMON) then

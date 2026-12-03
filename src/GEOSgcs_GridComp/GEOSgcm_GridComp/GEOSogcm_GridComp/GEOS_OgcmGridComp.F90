@@ -759,7 +759,7 @@ contains
   if(DO_DATA_ATM4OCN==0) then
     if (DO_OBIO/=0) then
       if (OCL_Assim/=0) then
-        call MAPL_TerminateImport(GC, ['CHLA', 'MONCHLA', 'TEMP_R', 'SALT_R'], [OBIO, OBIO, OCEAN, OCEAN], RC=STATUS)
+        call MAPL_TerminateImport(GC, ['CHLA', 'MONCHLA', 'BDEPTH','TEMP_R', 'SALT_R'], [OBIO, OBIO, OBIO, OCEAN, OCEAN], RC=STATUS)
         VERIFY_(STATUS)
       else
         call MAPL_TerminateImport(GC, ['TEMP_R', 'SALT_R'], [OCEAN, OCEAN], RC=STATUS)
@@ -944,7 +944,7 @@ contains
 !     if (trim(OCEAN_NAME) == "MOM") then  ! MOM5 only
         ! Ocean to OceanBio
         call MAPL_AddConnectivity ( GC,   &
-             SHORT_NAME  = (/'DH   ', 'T    ', 'S    ', 'DEPTH', 'MOM_3D_MASK'/),     &
+             SHORT_NAME  = (/'DH   ', 'T    ', 'S    ', 'MOM_3D_MASK'/),     &
              DST_ID = OBIO,               &
              SRC_ID = OCEAN,              &
              RC=STATUS  )

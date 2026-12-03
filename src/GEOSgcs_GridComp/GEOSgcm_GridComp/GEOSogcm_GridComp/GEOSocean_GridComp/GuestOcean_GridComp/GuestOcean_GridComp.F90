@@ -44,6 +44,8 @@ module GuestOcean_GridCompMod
   integer ::          OCNd 
   logical ::      DUAL_OCEAN
 
+  integer ::          GiOCN_RES
+
 
 contains
 
@@ -122,6 +124,9 @@ contains
 
     call MAPL_GetResource(MAPL, iDUAL_OCEAN, 'DUAL_OCEAN:', default=0, RC=STATUS )
     DUAL_OCEAN = iDUAL_OCEAN /= 0
+
+    call MAPL_GetResource ( MAPL, GiOCN_RES, Label="GiOCEAN_RESTORE:",DEFAULT=0, RC=STATUS)
+    VERIFY_(STATUS)
 
     OCNd = 0
     if (dual_ocean) then
@@ -342,23 +347,25 @@ contains
        VERIFY_(STATUS)
     endif
 
-     call MAPL_AddImportSpec(GC,                               &
-         SHORT_NAME         = 'TEMP_R',                            &
-         LONG_NAME          = 'conservative_temperature',             &
-         UNITS              = 'K',                                 &
-         DIMS               = MAPL_DimsHorzVert,                   &
-         VLOCATION          = MAPL_VLocationCenter,                &
-         RC=STATUS  )
-     VERIFY_(STATUS)
+   if (GiOCN_RES/=0) then
+      call MAPL_AddImportSpec(GC,                               &
+          SHORT_NAME         = 'TEMP_R',                            &
+          LONG_NAME          = 'conservative_temperature',             &
+          UNITS              = 'K',                                 &
+          DIMS               = MAPL_DimsHorzVert,                   &
+          VLOCATION          = MAPL_VLocationCenter,                &
+          RC=STATUS  )
+      VERIFY_(STATUS)
   
-     call MAPL_AddImportSpec(GC,                               &
-         SHORT_NAME         = 'SALT_R',                                 &
-         LONG_NAME          = 'salinity',                          &
-         UNITS              = 'psu',                               &
-         DIMS               = MAPL_DimsHorzVert,                   &
-         VLOCATION          = MAPL_VLocationCenter,                &
-         RC=STATUS  )
-     VERIFY_(STATUS)
+      call MAPL_AddImportSpec(GC,                               &
+          SHORT_NAME         = 'SALT_R',                                 &
+          LONG_NAME          = 'salinity',                          &
+          UNITS              = 'psu',                               &
+          DIMS               = MAPL_DimsHorzVert,                   &
+          VLOCATION          = MAPL_VLocationCenter,                &
+          RC=STATUS  )
+      VERIFY_(STATUS)
+    endif
 
 !  ! Need to have this internal state to fill in orphan points:
      
@@ -1116,8 +1123,10 @@ contains
        call MAPL_GetPointer(IMPORT, FRESH, 'FRESH'   , RC=STATUS); VERIFY_(STATUS)
        call MAPL_GetPointer(IMPORT, FSALT, 'FSALT'   , RC=STATUS); VERIFY_(STATUS)
 
-       call MAPL_GetPointer(IMPORT, TEMP_R, 'TEMP_R', RC=STATUS); VERIFY_(STATUS)
-       call MAPL_GetPointer(IMPORT, SALT_R, 'SALT_R', RC=STATUS); VERIFY_(STATUS)
+       if (GiOCN_RES/=0) then
+         call MAPL_GetPointer(IMPORT, TEMP_R, 'TEMP_R', RC=STATUS); VERIFY_(STATUS)
+         call MAPL_GetPointer(IMPORT, SALT_R, 'SALT_R', RC=STATUS); VERIFY_(STATUS)
+       endif
 
 ! Get pointers from ImExState
 !----------------------------
@@ -1139,8 +1148,10 @@ contains
           call MAPL_GetPointer(GIM(OCN), SNOW, 'SNOW'  , RC=STATUS); VERIFY_(STATUS)
           call MAPL_GetPointer(GIM(OCN), SFLX, 'SFLX'  , RC=STATUS); VERIFY_(STATUS)
 
-          call MAPL_GetPointer(GIM(OCN), TEMP_R, 'TEMP_R'  , RC=STATUS); VERIFY_(STATUS)
-          call MAPL_GetPointer(GIM(OCN), SALT_R, 'SALT_R'  , RC=STATUS); VERIFY_(STATUS)
+          if (GiOCN_RES/=0) then
+            call MAPL_GetPointer(GIM(OCN), TEMP_R, 'TEMP_R'  , RC=STATUS); VERIFY_(STATUS)
+            call MAPL_GetPointer(GIM(OCN), SALT_R, 'SALT_R'  , RC=STATUS); VERIFY_(STATUS)
+          endif
        end if
        
        call MAPL_GetPointer(GEX(OCN), TW,   'TW'  , alloc=.true., RC=STATUS); VERIFY_(STATUS)
