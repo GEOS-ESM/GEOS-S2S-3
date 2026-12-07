@@ -243,30 +243,18 @@ if (! $?nodeTYPE) then
    endif
 endif
 
-# This is a flag needed at NCCS for Cascade Lake. Default is blank
-set ntaskspernode = ''
-
 # at NCCS
 #--------
 if ($SITE == NCCS) then
 
    set nT = `echo $nodeTYPE| tr "[A-Z]" "[a-z]" | cut -c1-3 `
-   if ( ($nT != cas) && ($nT != mil) ) then
+   if ( ($nT != mil) ) then
       echo "ERROR. Unknown node type at NCCS: $nodeTYPE"
       exit 1
    endif
 
-   if ($nT == cas) @ NCPUS_DFLT = 48
    if ($nT == mil) @ NCPUS_DFLT = 126
 
-   if ($nT == cas) then
-      set proc = 'cas'
-      # Adding this adds prevents a warning from NCCS about using 48
-      # tasks per node on Cascade. This script will never actually run
-      # make -j48, (usually make -j10 and only asks for 10 tasks) but
-      # this suppresses the warning.
-      set ntaskspernode = '--ntasks-per-node=45'
-   endif
    if ($nT == mil) set proc = 'mil'
 
    if ("$queue" == "") then
@@ -626,7 +614,6 @@ else if ( $SITE == NCCS ) then
         --output=$jobname.o%j  \
         --nodes=1              \
         --ntasks=${numjobs}    \
-        $ntaskspernode         \
         --time=$walltime       \
         $0
    unset echo
@@ -821,7 +808,7 @@ flagged options
    -tur                 compile on Turin nodes (only at NAS, must be submitted from athfe nodes)
    -mil                 compile on Milan nodes (default at NCCS; at NAS must be submitted from afe nodes)
    -rom                 compile on Rome nodes (only at NAS)
-   -cas                 compile on Cascade Lake nodes
+   -cas                 compile on Cascade Lake nodes (only at NAS)
    -sky                 compile on Skylake nodes (only at NAS)
    -bro                 compile on Broadwell nodes (only at NAS)
 

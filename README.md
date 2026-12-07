@@ -24,14 +24,6 @@ cd src/
 ./parallel_build.csh
 ```
 
-#### Specific Option for Building at NCCS
-
-The NCCS build will currently default to building on Milan nodes. 
-Although at present this build will work on Cascade Lake nodes as well, one can use the following command to specifically build on the Cascade Lake nodes:
-
-./parallel_build.csh -cas
-```
-
 ### Manual Build
 
 To manually build the model, the steps are as follows:
