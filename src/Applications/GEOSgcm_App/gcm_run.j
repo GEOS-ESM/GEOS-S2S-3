@@ -356,7 +356,7 @@ cat << _EOF_ > $FILE
 
 # The datastream era (1981-2014, 2015-2016, 2017-2026/10/02, or
 # 2026/10/03-present) is selected automatically above from cap_restart,
-# and $PRECIP_LINK_DIR points at the root of the matching GEOSxxx dataset.
+# and PRECIP_LINK_DIR points at the root of the matching GEOSxxx dataset.
 >>>COUPLED_DUAL<<</bin/ln -s $PRECIP_LINK_DIR ExtData/PCP
 
 # === End of precip correction links ===
